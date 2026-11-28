@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tally &amp; Thyme — The Hartono Family Budget</title>
+<meta name="description" content="A working household budget site for the Hartono family of Jakarta: dashboard, transactions, budgets, bills, savings goals, reports and a 50/30/20 planner. All data stays in your browser.">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<script type="module" src="main.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#app">Skip to main content</a>
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="#/">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="30" height="30"><path d="M16 3C10 8 7 13 7 19a9 9 0 0 0 18 0c0-6-3-11-9-16z" fill="#2d5a3d"/><path d="M16 9v14" stroke="#faf6ee" stroke-width="2" stroke-linecap="round"/><path d="M16 14l-4-3M16 18l4-3" stroke="#faf6ee" stroke-width="2" stroke-linecap="round"/></svg>
+      </span>
+      <span class="brand-text"><strong>Tally &amp; Thyme</strong><small>The Hartono family · Jakarta</small></span>
+    </a>
+    <nav class="site-nav" aria-label="Sections">
+      <a href="#/" data-route="">Dashboard</a>
+      <a href="#/transactions" data-route="transactions">Transactions</a>
+      <a href="#/budgets" data-route="budgets">Budgets</a>
+      <a href="#/bills" data-route="bills">Bills</a>
+      <a href="#/goals" data-route="goals">Goals</a>
+      <a href="#/reports" data-route="reports">Reports</a>
+      <a href="#/planner" data-route="planner">Planner</a>
+    </nav>
+    <p class="month-chip">November 2026</p>
+  </div>
+</header>
+<main id="app" class="wrap" aria-live="polite"></main>
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <p><strong>Tally &amp; Thyme</strong> — a household budget site. Every figure on this site is the Hartono family's own November 2026 ledger. Your edits are saved in this browser only; nothing leaves your device.</p>
+    <p><button type="button" class="link-button" id="reset-demo">Reset demo data</button> · November 2026 · Jakarta, Indonesia</p>
+  </div>
+</footer>
+</body>
+</html>
