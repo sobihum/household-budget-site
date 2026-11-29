@@ -2,9 +2,9 @@
 // The site keeps its state in localStorage under one key, so a family's edits
 // survive a reload and the demo data can be reset from the footer.
 
-import { BUDGETS, BILLS, GOALS, TRANSACTIONS } from './data.js';
+import { BUDGETS, BILLS, BILL_TX_IDS, DEBTS, GOALS, TRANSACTIONS } from './data.js';
 
-const STORAGE_KEY = 'tally-thyme-v1';
+const STORAGE_KEY = 'tally-thyme-v2';
 
 function clone(value) {
   return JSON.parse(JSON.stringify(value));
@@ -16,6 +16,7 @@ function seedState() {
     budgets: clone(BUDGETS),
     bills: clone(BILLS),
     goals: clone(GOALS),
+    debts: clone(DEBTS),
   };
 }
 
@@ -66,6 +67,57 @@ export function getBills() {
 
 export function getGoals() {
   return state.goals;
+}
+
+export function getDebts() {
+  return state.debts;
+}
+
+// Net worth: everything saved (every goal's pot, emergency fund included)
+// plus November's unspent cash, minus what the family owes on the card.
+export function netWorth() {
+  const saved = state.goals.reduce((sum, g) => sum + g.saved, 0);
+  const cash = totalIncome() - totalSpent();
+  const assets = saved + cash;
+  const liabilities = state.debts.reduce((sum, d) => sum + d.balance, 0);
+  return { saved, cash, assets, liabilities, net: assets - liabilities };
+}
+
+// Months to clear a debt at a fixed monthly payment, with monthly interest.
+// Returns {months, interest} or null when the payment never covers interest.
+export function debtPayoff(debt, monthlyPayment) {
+  const rate = debt.aprMonthly / 100;
+  const payment = Math.max(0, Math.round(monthlyPayment));
+  if (payment <= 0) return null;
+  let balance = debt.balance;
+  let interest = 0;
+  let months = 0;
+  while (balance > 0 && months < 600) {
+    const monthInterest = balance * rate;
+    if (payment <= monthInterest) return null;
+    interest += monthInterest;
+    balance = balance + monthInterest - payment;
+    months += 1;
+  }
+  return { months, interest: Math.round(interest) };
+}
+
+// December preview, derived from the ledger: salary in on 1 Dec, the
+// recurring bills, and variable spending at November's pace.
+export function decemberPreview() {
+  const income = 18400000;
+  const recurring = state.bills.reduce((sum, b) => sum + b.amount, 0);
+  const billTxTotal = state.transactions
+    .filter((t) => BILL_TX_IDS.includes(t.id))
+    .reduce((sum, t) => sum + t.amount, 0);
+  const variableNov = totalSpent() - billTxTotal;
+  return {
+    income,
+    recurring,
+    variableNov,
+    projectedLeft: income - recurring - variableNov,
+    billCount: state.bills.length,
+  };
 }
 
 export function totalIncome() {
@@ -154,6 +206,29 @@ export function toggleBillPaid(id) {
   const bill = state.bills.find((b) => b.id === id);
   if (!bill) return false;
   bill.paidOn = bill.paidOn ? null : '2026-11-28';
+  save();
+  return true;
+}
+
+// Move budget room from one envelope to another (the "cover an overspend"
+// move): the source envelope's limit drops, the target's rises, same total.
+export function moveBudget(fromCategory, toCategory, amount) {
+  const from = state.budgets.find((b) => b.category === fromCategory);
+  const to = state.budgets.find((b) => b.category === toCategory);
+  const amt = Math.max(0, Math.round(amount));
+  if (!from || !to || from === to || !amt) return false;
+  const spentFrom = spentByCategory()[fromCategory] || 0;
+  if (from.limit - amt < spentFrom) return false; // never cut below spent
+  from.limit -= amt;
+  to.limit += amt;
+  save();
+  return true;
+}
+
+export function setDebtPayment(id, monthlyPayment) {
+  const debt = state.debts.find((d) => d.id === id);
+  if (!debt) return false;
+  debt.monthlyPayment = Math.max(debt.minPayment, Math.round(monthlyPayment));
   save();
   return true;
 }

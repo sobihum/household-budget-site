@@ -135,3 +135,27 @@ export const OCTOBER_BY_CATEGORY = {
   health: 512000,
   fun: 648000,
 };
+
+// Debts the family carries into November. One revolving card balance, left
+// over from October's spending — no new card spending in November's ledger.
+// aprMonthly is the card's monthly interest rate, in percent.
+export const DEBTS = [
+  {
+    id: 'd1',
+    name: 'Kartu kredit — BCA',
+    detail: 'Sisa tagihan dari belanja Oktober; November dibayar tunai dan transfer.',
+    balance: 1850000,
+    limit: 10000000,
+    aprMonthly: 2.25,
+    minPayment: 100000,
+    monthlyPayment: 300000,
+  },
+];
+
+// Transactions that pay a recurring bill, so the Planner can split November
+// spending into "tagihan rutin" and "belanja variabel" without guessing.
+export const BILL_TX_IDS = ['t32', 't33', 't37', 't38', 't39', 't40', 't44'];
+
+// November so far: 28 of 30 days gone.
+export const DAYS_ELAPSED = 28;
+export const DAYS_IN_MONTH = 30;

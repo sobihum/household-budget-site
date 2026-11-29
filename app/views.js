@@ -2,12 +2,13 @@
 // Each returns HTML for the page; mountView puts it on screen, draws the
 // charts and wires the controls, so every button on the site does its job.
 
-import { CATEGORIES, HOUSEHOLD, MONTHLY_HISTORY, OCTOBER_BY_CATEGORY } from './data.js';
+import { CATEGORIES, DAYS_ELAPSED, DAYS_IN_MONTH, HOUSEHOLD, MONTHLY_HISTORY, OCTOBER_BY_CATEGORY } from './data.js';
 import { money, moneyShort, pct, shortDate, monthYearFromMonthsAhead } from './format.js';
 import {
   addGoal, addTransaction, billsSummary, budgetStatus, contributeToGoal,
-  deleteTransaction, getBills, getGoals, getTransactions, monthsToGoal,
-  needsWantsSavings, spentByCategory, toggleBillPaid, totalIncome, totalSpent,
+  decemberPreview, debtPayoff, deleteTransaction, getBills, getDebts, getGoals,
+  getTransactions, monthsToGoal, moveBudget, needsWantsSavings, netWorth,
+  setDebtPayment, spentByCategory, toggleBillPaid, totalIncome, totalSpent,
   updateTransaction,
 } from './store.js';
 import { drawDonut, drawMonthBars } from './charts.js';
@@ -89,7 +90,7 @@ function bindAddForm(root) {
 
 function txTableHTML(rows) {
   if (!rows.length) return '<p class="empty">Nothing matches those filters yet. Try clearing the search.</p>';
-  return `<table>
+  return `<div class="table-wrap"><table>
     <thead><tr><th>Date</th><th>What</th><th>Category</th><th class="num">Amount</th><th></th></tr></thead>
     <tbody>${rows.map((t) => {
       const cat = t.category === 'income' ? null : categoryById(t.category);
@@ -101,7 +102,7 @@ function txTableHTML(rows) {
         <td class="num"><button type="button" class="btn-small btn-ghost" data-edit="${t.id}">Edit</button>
         <button type="button" class="btn-small btn-danger" data-del="${t.id}"${t.id === armingDelete ? ' data-armed="1"' : ''}>${t.id === armingDelete ? 'Sure?' : 'Delete'}</button></td>
       </tr>`;
-    }).join('')}</tbody></table>`;
+    }).join('')}</tbody></table></div>`;
 }
 
 function bindTxTable(root) {
@@ -136,8 +137,17 @@ function dashboardView() {
   const budgets = budgetStatus();
   const bills = getBills();
   const unpaid = bills.filter((b) => !b.paidOn);
+  const unpaidTotal = unpaid.reduce((s, b) => s + b.amount, 0);
   const recent = getTransactions().slice(0, 6);
   const topBudgets = [...budgets].sort((a, b) => (b.spent / b.limit) - (a.spent / a.limit)).slice(0, 4);
+  // Safe to spend: what is left after the bills still due this month.
+  const daysLeft = DAYS_IN_MONTH - DAYS_ELAPSED;
+  const safe = left - unpaidTotal;
+  const safePerDay = daysLeft > 0 ? Math.round(safe / daysLeft) : safe;
+  // Pace: how far through the month vs how much of the income is spent.
+  const monthGone = pct(DAYS_ELAPSED, DAYS_IN_MONTH);
+  const expectedSpend = Math.round((income * DAYS_ELAPSED) / DAYS_IN_MONTH);
+  const aheadOfPace = expectedSpend - spent;
 
   return `
   <div class="page-head">
@@ -147,9 +157,9 @@ function dashboardView() {
   </div>
 
   <div class="grid grid-4">
-    <div class="card stat"><p class="label">Income</p><p class="value">${money(income)}</p><p class="sub">Two salaries, paid 1 Nov</p></div>
-    <div class="card stat"><p class="label">Spent so far</p><p class="value">${money(spent)}</p><p class="sub"><b>${pct(spent, income)}%</b> of income</p></div>
-    <div class="card stat good"><p class="label">Left to spend</p><p class="value">${money(left)}</p><p class="sub">Of ${money(income)} coming in</p></div>
+    <div class="card stat hero"><p class="label">Safe to spend</p><p class="value">${money(safe)}</p><p class="sub">${money(safePerDay)} a day · ${daysLeft} days left, after ${money(unpaidTotal)} of bills still due</p></div>
+    <div class="card stat good"><p class="label">Ahead of pace</p><p class="value">${moneyShort(aheadOfPace)}</p><p class="sub">${monthGone}% of the month gone, only <b>${pct(spent, income)}%</b> of income spent</p></div>
+    <div class="card stat"><p class="label">Left to spend</p><p class="value">${money(left)}</p><p class="sub">Of ${money(income)} coming in</p></div>
     <div class="card stat good"><p class="label">Savings rate</p><p class="value">${rate}%</p><p class="sub"><b>${money(left)}</b> set aside so far</p></div>
   </div>
 
@@ -181,12 +191,24 @@ function dashboardView() {
         <p style="margin:12px 0 0"><a href="#/budgets">See all eight budgets →</a></p>
       </div>
       <div class="card">
-        <h2>Coming up</h2>
+        <h2>Bill radar — next 14 days</h2>
         <ul class="clean-list">
           ${unpaid.map((b) => `<li><span>${esc(b.name)} · due ${b.nextMonth ? '1 Dec' : `${b.dueDay} Nov`}</span><span class="amount">${money(b.amount)}</span></li>`).join('')}
         </ul>
-        <p style="margin:12px 0 0"><a href="#/bills">All bills →</a></p>
+        <p style="margin:12px 0 0"><b>${money(unpaidTotal)}</b> still to pay before December. <a href="#/bills">All bills →</a></p>
       </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="card">
+      <h2>Income vs spending — Jun to Nov 2026</h2>
+      <div class="chart-wrap"><canvas id="month-bars-dash" aria-label="Bar chart of income and spending per month"></canvas></div>
+      <div class="split-legend" style="margin-top:10px">
+        <span><i style="background:#2d5a3d"></i>Income</span>
+        <span><i style="background:#bc4b1f"></i>Spending</span>
+      </div>
+      <p style="margin:12px 0 0"><a href="#/reports">Full reports →</a></p>
     </div>
   </div>
 
@@ -246,7 +268,8 @@ function bindTransactions(root) {
 function budgetsView() {
   const split = needsWantsSavings();
   const budgets = budgetStatus();
-  const daysLeft = 2;
+  const daysLeft = DAYS_IN_MONTH - DAYS_ELAPSED;
+  const monthGone = pct(DAYS_ELAPSED, DAYS_IN_MONTH);
 
   return `
   <div class="page-head">
@@ -274,15 +297,32 @@ function budgetsView() {
       const used = pct(b.spent, b.limit);
       const cls = used > 100 ? 'over' : used > 85 ? 'amber' : '';
       const perDay = b.left > 0 ? Math.floor(b.left / daysLeft) : 0;
+      // The black tick marks where the month is: day 28 of 30 (93.3%).
+      const expected = Math.round((b.limit * DAYS_ELAPSED) / DAYS_IN_MONTH);
+      const paceDiff = b.spent - expected;
+      const paceNote = paceDiff > 0
+        ? `${money(paceDiff)} above the month's pace`
+        : `${money(-paceDiff)} below the month's pace`;
+      const coverFrom = b.left < 0
+        ? [...budgets].filter((o) => o.category !== b.category).sort((a, z) => z.left - a.left)[0]
+        : null;
       return `<div class="card">
         <div class="budget-top"><span class="name" style="font-family:var(--serif);font-size:18px">${cat.name}</span><span class="chip ${used > 100 ? 'red' : used > 85 ? 'amber' : ''}">${used}% used</span></div>
         <p style="margin:8px 0 4px;font-variant-numeric:tabular-nums"><b>${money(b.spent)}</b> of ${money(b.limit)}</p>
-        <div class="meter"><span class="${cls}" style="width:${Math.min(100, used)}%"></span></div>
-        <div class="budget-meta"><span class="left">${b.left >= 0 ? `${money(b.left)} left · ${money(perDay)} a day for the last ${daysLeft} days` : `${money(-b.left)} over budget`}</span></div>
+        <div class="meter"><span class="${cls}" style="width:${Math.min(100, used)}%"></span><i class="pace-tick" style="left:${monthGone}%" title="Day ${DAYS_ELAPSED} of ${DAYS_IN_MONTH}"></i></div>
+        <div class="budget-meta"><span class="left">${b.left >= 0 ? `${money(b.left)} left · ${money(perDay)} a day for the last ${daysLeft} days` : `${money(-b.left)} over budget`}</span><span>${paceNote}</span></div>
+        ${coverFrom && coverFrom.left >= -b.left ? `<div style="margin-top:12px"><button type="button" class="btn-small" data-cover="${b.category}" data-from="${coverFrom.category}" data-amount="${-b.left}">Cover ${money(-b.left)} from ${categoryById(coverFrom.category).name}</button></div>` : ''}
       </div>`;
     }).join('')}
   </div>
-  <p class="mini section">Budgets reset on the 1st of each month. “Spent” is counted straight from the transactions — add or delete one there and these bars move.</p>`;
+  <p class="mini section">The black tick on each bar is today — day ${DAYS_ELAPSED} of ${DAYS_IN_MONTH} (${monthGone}% of the month). A bar past the tick is spending faster than the month. Budgets reset on the 1st of each month. “Spent” is counted straight from the transactions — add or delete one there and these bars move.</p>`;
+}
+
+function bindBudgets(root) {
+  root.querySelectorAll('[data-cover]').forEach((btn) => btn.addEventListener('click', () => {
+    moveBudget(btn.dataset.from, btn.dataset.cover, Number(btn.dataset.amount));
+    refresh();
+  }));
 }
 
 // --- Bills ---
@@ -302,7 +342,7 @@ function billsView() {
     <p><strong>${unpaid.length} bill${unpaid.length > 1 ? 's' : ''} still to pay.</strong><br>
     ${unpaid.map((b) => `${esc(b.name)} — ${money(b.amount)}, due ${b.nextMonth ? '1 Dec' : `${b.dueDay} Nov`}`).join(' · ')}.</p>
   </div>` : '<div class="callout section" style="margin-top:0"><p><strong>Everything is paid.</strong><br>November’s bills are all settled.</p></div>'}
-  <div class="card section">
+  <div class="card section table-wrap">
     <table>
       <thead><tr><th>Bill</th><th class="hide-phone">Due</th><th class="num">Amount</th><th>Status</th><th></th></tr></thead>
       <tbody>${bills.map((b) => `<tr>
@@ -379,6 +419,96 @@ function bindGoals(root) {
     });
     refresh();
   });
+}
+
+// --- Debts & net worth ---
+
+function debtsView() {
+  const worth = netWorth();
+  const debts = getDebts();
+  const debt = debts[0];
+  const payoff = debt ? debtPayoff(debt, debt.monthlyPayment) : null;
+  const emergency = getGoals().find((g) => g.id === 'g1');
+  const emergencySaved = emergency ? emergency.saved : 0;
+
+  return `
+  <div class="page-head">
+    <p class="kicker">What the family owns, minus what it owes</p>
+    <h1>Debts &amp; Net Worth</h1>
+    <p class="lede">One card balance carried from October, and everything the family has saved against it. The slider shows what a bigger monthly payment does to the pay-off date.</p>
+  </div>
+  <div class="grid grid-4">
+    <div class="card stat hero"><p class="label">Net worth</p><p class="value">${money(worth.net)}</p><p class="sub">Assets minus debts</p></div>
+    <div class="card stat"><p class="label">Assets</p><p class="value">${money(worth.assets)}</p><p class="sub">Saved ${money(worth.saved)} + November cash ${money(worth.cash)}</p></div>
+    <div class="card stat"><p class="label">Debts</p><p class="value">${money(worth.liabilities)}</p><p class="sub">One card balance</p></div>
+    <div class="card stat good"><p class="label">Saved in total</p><p class="value">${money(worth.saved)}</p><p class="sub">Emergency fund + all goals</p></div>
+  </div>
+  <div class="grid grid-main section">
+    <div class="card">
+      <h2>Pay it off</h2>
+      ${debt ? `
+      <div class="budget-top"><span class="name" style="font-family:var(--serif);font-size:18px">${esc(debt.name)}</span><span class="chip">${pct(debt.balance, debt.limit)}% of limit</span></div>
+      <p class="mini" style="margin:6px 0 10px">${esc(debt.detail)}</p>
+      <p style="margin:0 0 4px;font-variant-numeric:tabular-nums"><b>${money(debt.balance)}</b> owed of a ${money(debt.limit)} limit · ${debt.aprMonthly}% interest a month</p>
+      <div class="meter"><span class="terra" style="width:${Math.min(100, pct(debt.balance, debt.limit))}%"></span></div>
+      <div class="slider-row">
+        <div class="slider-top"><b>Monthly payment</b><span><span id="d-pay-amt">${money(debt.monthlyPayment)}</span> / month</span></div>
+        <input id="d-pay" type="range" min="${debt.minPayment}" max="1000000" step="50000" value="${debt.monthlyPayment}" aria-label="Monthly card payment">
+      </div>
+      <div class="preset-row">
+        <button type="button" class="btn-small btn-ghost" data-pay="200000">Rp 200 rb</button>
+        <button type="button" class="btn-small btn-ghost" data-pay="300000">Rp 300 rb</button>
+        <button type="button" class="btn-small btn-ghost" data-pay="500000">Rp 500 rb</button>
+        <button type="button" class="btn-small btn-ghost" data-pay="1000000">Rp 1 jt</button>
+      </div>
+      <p class="big-plan" id="d-result">${payoff ? `Debt-free in ${payoff.months} months` : 'This payment never covers the interest'}</p>
+      <p id="d-interest">${payoff ? `Total interest paid: <b>${money(payoff.interest)}</b> — paying ${money(500000)} a month instead would clear it in ${debtPayoff(debt, 500000).months} months for ${money(debtPayoff(debt, 500000).interest)} of interest.` : 'Raise the payment above the monthly interest to make progress.'}</p>
+      ` : '<p class="empty">No debts — the family owes nothing.</p>'}
+    </div>
+    <div class="stack">
+      <div class="card">
+        <h2>Where the worth sits</h2>
+        <ul class="clean-list">
+          <li><span>Emergency fund</span><span class="amount">${money(emergencySaved)}</span></li>
+          <li><span>Other goals saved</span><span class="amount">${money(worth.saved - emergencySaved)}</span></li>
+          <li><span>November cash, unspent</span><span class="amount">${money(worth.cash)}</span></li>
+          <li><span><b>Total assets</b></span><span class="amount"><b>${money(worth.assets)}</b></span></li>
+          <li><span>Card balance owed</span><span class="amount" style="color:var(--red)">−${money(worth.liabilities)}</span></li>
+          <li><span><b>Net worth</b></span><span class="amount"><b>${money(worth.net)}</b></span></li>
+        </ul>
+      </div>
+      <div class="callout">
+        <p><strong>Net worth rose ${money(worth.cash)} in November.</strong><br>
+        Every rupiah of November's unspent income is worth kept — as long as the card is cleared before its interest eats it.</p>
+      </div>
+    </div>
+  </div>`;
+}
+
+function bindDebts(root) {
+  const debt = getDebts()[0];
+  if (!debt) return;
+  const slider = root.querySelector('#d-pay');
+  const result = root.querySelector('#d-result');
+  const interest = root.querySelector('#d-interest');
+  function sync() {
+    const payment = Number(slider.value);
+    setDebtPayment(debt.id, payment);
+    root.querySelector('#d-pay-amt').textContent = money(payment);
+    const payoff = debtPayoff(debt, payment);
+    if (payoff) {
+      result.textContent = `Debt-free in ${payoff.months} months`;
+      interest.innerHTML = `Total interest paid: <b>${money(payoff.interest)}</b> — paying ${money(500000)} a month instead would clear it in ${debtPayoff(debt, 500000).months} months for ${money(debtPayoff(debt, 500000).interest)} of interest.`;
+    } else {
+      result.textContent = 'This payment never covers the interest';
+      interest.textContent = 'Raise the payment above the monthly interest to make progress.';
+    }
+  }
+  slider.addEventListener('input', sync);
+  root.querySelectorAll('[data-pay]').forEach((btn) => btn.addEventListener('click', () => {
+    slider.value = btn.dataset.pay;
+    sync();
+  }));
 }
 
 // --- Reports ---
@@ -503,6 +633,19 @@ function plannerView() {
         </ul>
         <p class="mini" style="margin:10px 0 0">The Hartonos' real split is 62 / 7 / 31 — needs heavy because of rent, wants light because they cook at home, savings strong because of both.</p>
       </div>
+      <div class="card">
+        <h2>December preview</h2>
+        ${(() => {
+          const dec = decemberPreview();
+          return `<ul class="clean-list">
+          <li><span>Payday — 1 Dec</span><span class="amount">${money(dec.income)}</span></li>
+          <li><span>Recurring bills (${dec.billCount})</span><span class="amount">−${money(dec.recurring)}</span></li>
+          <li><span>Variable spending, at November's pace</span><span class="amount">−${money(dec.variableNov)}</span></li>
+          <li><span><b>Projected left at 31 Dec</b></span><span class="amount"><b>${money(dec.projectedLeft)}</b></span></li>
+        </ul>
+        <p class="mini" style="margin:10px 0 0">Worked out from the bills list and November's ledger — change a transaction and this preview moves too.</p>`;
+        })()}
+      </div>
     </div>
   </div>`;
 }
@@ -543,9 +686,10 @@ function bindPlanner(root) {
 const VIEWS = {
   '': { render: dashboardView, bind: (root) => { bindAddForm(root); bindTxTable(root); } },
   transactions: { render: transactionsView, bind: (root) => { bindTransactions(root); bindAddForm(root); bindTxTable(root); } },
-  budgets: { render: budgetsView, bind: () => {} },
+  budgets: { render: budgetsView, bind: bindBudgets },
   bills: { render: billsView, bind: bindBills },
   goals: { render: goalsView, bind: bindGoals },
+  debts: { render: debtsView, bind: bindDebts },
   reports: { render: reportsView, bind: () => {} },
   planner: { render: plannerView, bind: bindPlanner },
 };
@@ -566,6 +710,8 @@ export function mountView(route, root, refreshFn) {
     }
     const bars = document.getElementById('month-bars');
     if (bars) drawMonthBars(bars, MONTHLY_HISTORY);
+    const dashBars = document.getElementById('month-bars-dash');
+    if (dashBars) drawMonthBars(dashBars, MONTHLY_HISTORY);
     window.__shotReady = true;
   });
 

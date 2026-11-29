@@ -96,6 +96,17 @@ p { margin: 0 0 10px; }
 .stat .sub .over { color: var(--red); }
 .stat.good .value { color: var(--green-deep); }
 
+/* Hero stat: safe to spend, dark green. */
+.stat.hero { background: var(--green); border-color: var(--green-deep); }
+.stat.hero .label { color: #cfe0cc; }
+.stat.hero .value { color: #fff; }
+.stat.hero .sub { color: #e4ede2; }
+.stat.hero .sub b { color: #fff; }
+
+/* Pace tick: the black line on a budget bar marking today (day 28 of 30). */
+.meter { position: relative; }
+.pace-tick { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--ink); }
+
 /* Bars and meters */
 .meter { height: 10px; border-radius: 999px; background: var(--line-soft); overflow: hidden; }
 .meter > span { display: block; height: 100%; border-radius: 999px; background: var(--green); }
@@ -116,6 +127,7 @@ p { margin: 0 0 10px; }
 .split-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; }
 
 /* Tables */
+.table-wrap { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th { text-align: left; font-size: 12px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); }
 td { padding: 10px 10px 10px 0; border-bottom: 1px solid var(--line-soft); vertical-align: top; }
@@ -204,8 +216,10 @@ button:hover, .btn:hover { background: var(--green-deep); }
 
 /* Phone layout */
 @media (max-width: 860px) {
-  .grid-4 { grid-template-columns: repeat(2, 1fr); }
-  .grid-2, .grid-3, .grid-main { grid-template-columns: 1fr; }
+  .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid-2, .grid-3, .grid-main { grid-template-columns: minmax(0, 1fr); }
+  .card { padding: 14px; }
+  .stat .value { font-size: 20px; }
   .header-inner { gap: 10px; }
   .site-nav { order: 3; width: 100%; margin-left: 0; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; scrollbar-width: none; }
   .site-nav::-webkit-scrollbar { display: none; }
